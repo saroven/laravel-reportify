@@ -17,9 +17,10 @@ Thank you for contributing to **Laravel Reportify**! To maintain quality and sta
    composer install
    ```
 
-3. **Verify the test suite**:
+3. **Verify the test suite and static analysis**:
    ```bash
-   vendor/bin/pest
+   composer test
+   composer analyse
    ```
 
 ---
@@ -53,11 +54,12 @@ Thank you for contributing to **Laravel Reportify**! To maintain quality and sta
 
 Before opening a pull request, ensure:
 
-1. [ ] All Pest tests pass locally (`vendor/bin/pest`).
-2. [ ] Your code does not introduce unnecessary comments, debug code, or unused imports.
-3. [ ] Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (e.g. `feat:`, `fix:`, `docs:`, `test:`, `refactor:`).
-4. [ ] Documentation in `README.md` is updated if your change modifies configuration, public API methods, or behavior.
-5. [ ] Your PR description clearly explains the **problem solved**, **changes made**, and **testing performed**.
+1. [ ] All Pest tests pass locally (`composer test` / `vendor/bin/pest`).
+2. [ ] PHPStan static analysis passes (`composer analyse` / `vendor/bin/phpstan analyse`).
+3. [ ] Your code does not introduce unnecessary comments, debug code, or unused imports.
+4. [ ] Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (e.g. `feat:`, `fix:`, `docs:`, `test:`, `refactor:`).
+5. [ ] Documentation in `README.md` is updated if your change modifies configuration, public API methods, or behavior.
+6. [ ] Your PR description clearly explains the **problem solved**, **changes made**, and **testing performed**.
 
 ---
 

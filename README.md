@@ -8,6 +8,32 @@
 
 **Reportify** is a unified, high-performance report generation and document export engine for Laravel applications. Easily stream or export **PDFs (via mPDF)**, **Excel (.xlsx)**, **CSV**, **TXT**, and **ZIP archives** using clean Laravel syntax, event-driven background queues, and customizable Blade templates.
 
+> **Requirements:** PHP `^8.1` · Laravel `^9.0 – ^13.0` · `mpdf/mpdf ^8.0` · `maatwebsite/excel ^3.1`
+
+<details>
+<summary><strong>📑 Table of Contents</strong></summary>
+
+- [Demo Application](#-demo-application)
+- [Features](#-features)
+- [Installation](#-installation)
+- [Quick Start](#-quick-start)
+  - [1. Make any Controller Exportable](#1-make-any-controller-exportable)
+  - [2. Generate Dedicated Export Classes](#2-generate-dedicated-export-classes)
+  - [3. Synchronous PDF Streaming](#3-synchronous-pdf-streaming)
+  - [4. PDF Chunking & Large Dataset Processing (`pdfChunk`)](#4-pdf-chunking--large-dataset-processing-pdfchunk)
+  - [5. Direct Multi-Format Exports](#5-direct-multi-format-exports)
+  - [6. Listen to Export Events (Download Manager)](#6-listen-to-export-events-building-a-download-manager)
+  - [7. Blade UI Components & Scripts](#7-add-export-buttons--scripts-to-blade-layouts)
+- [Supported Export Formats](#-supported-export-formats)
+- [Configuration Reference](#-configuration-reference-configreportifyphp)
+- [`$additionalData` & `ExportOptions` Reference](#--additionaldata--exportoptions-reference)
+- [API Controller Support](#-api-controller-support)
+- [Multi-Tenancy Support](#-multi-tenancy-support)
+- [Testing & Static Analysis](#-testing--static-analysis)
+- [Changelog](#-changelog)
+
+</details>
+
 ---
 
 ## 🎮 Demo Application
@@ -249,7 +275,7 @@ if ($request->has('export')) {
 
 ---
 
-### 4. Direct Multi-Format Exports
+### 5. Direct Multi-Format Exports
 
 Export directly using the `Reportify` Facade or `reportify()` global helper:
 
@@ -274,7 +300,7 @@ $zipPath = Reportify::prepareZip('pdf', $request->all(), $largeData, 'exports/zi
 
 ---
 
-### 5. Listen to Export Events (Building a Download Manager)
+### 6. Listen to Export Events (Building a Download Manager)
 
 `Reportify` dispatches native Laravel events during the export processing lifecycle (`ExportStarted`, `ExportCompleted`, `ExportFailed`). You can listen to these events in `AppServiceProvider.php` to track job statuses and build a Download Manager:
 
@@ -360,7 +386,7 @@ class DownloadController extends Controller
 
 ---
 
-### 6. Add Export Buttons & Scripts to Blade Layouts
+### 7. Add Export Buttons & Scripts to Blade Layouts
 
 Include drop-in action buttons in your views:
 
@@ -390,6 +416,25 @@ To use the Tailwind CSS preset instead of Bootstrap 5, pass `ui-framework="tailw
 ```html
 <x-reportify-buttons ui-framework="tailwind" ... />
 ```
+
+---
+
+## 📄 Supported Export Formats
+
+All formats are defined in `Saroven\Reportify\Enums\ExportFormat`:
+
+| Format (`?export=`) | Enum Case | Output | Queueable |
+|---|---|---|---|
+| `pdf` | `ExportFormat::PDF` | `.pdf` | Yes |
+| `pdfStream` | `ExportFormat::PDF_STREAM` | Inline browser PDF | No (sync stream only) |
+| `pdfChunk` | `ExportFormat::PDF_CHUNK` | Merged `.pdf` | Yes |
+| `pdfZip` | `ExportFormat::PDF_ZIP` | `.zip` of PDF chunks | Yes |
+| `excel` | `ExportFormat::EXCEL` | `.xlsx` | Yes |
+| `excelZip` | `ExportFormat::EXCEL_ZIP` | `.zip` of `.xlsx` chunks | Yes |
+| `csv` | `ExportFormat::CSV` | `.csv` | Yes |
+| `csvZip` | `ExportFormat::CSV_ZIP` | `.zip` of `.csv` chunks | Yes |
+| `txt` | `ExportFormat::TXT` | `.txt` | Yes |
+| `txtZip` | `ExportFormat::TXT_ZIP` | `.zip` of `.txt` chunks | Yes |
 
 ---
 
@@ -465,6 +510,9 @@ The most commonly used `$additionalData` keys:
 | `extension` | `string` | File extension for TXT exports (default: `txt`). Use `'none'` for no extension |
 | `no_data_exception_disabled` | `bool` | Allow export to proceed with an empty dataset instead of throwing |
 | `data_chunk_size` | `int` | Override chunk size for this export only |
+
+> [!WARNING]
+> **Raw HTML in Headers & Footers:** `headerHtml` and `additionalFooter` are rendered unescaped (`{!! ... !!}`) in the default PDF Blade views so you can include custom markup and tables. Never pass untrusted user input directly into these fields.
 
 ### Header Margin Priority
 
