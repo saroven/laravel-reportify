@@ -2,10 +2,14 @@
 
 All notable changes to `laravel-reportify` will be documented in this file.
 
-## [Unreleased]
+## [1.2.1] - 2026-11-30
 
 ### Added
 - Static analysis configuration (`phpstan.neon` at level 5) with `phpstan/phpstan` in `require-dev` and CI.
+- PHP 8.5 support by widening `maatwebsite/excel` to `^3.1|^4.0` and adding PHP `8.5` (`prefer-stable`) to the CI matrix.
+
+### Fixed
+- Resolved PHPStan level 5 type and dead-branch errors in `ReportifyService`, `ProcessReportJob`, and `PdfExporter`.
 
 ## [1.2.0] - 2026-11-30
 
