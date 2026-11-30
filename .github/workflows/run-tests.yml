@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         php: ['8.2', '8.3', '8.4']
-        dependency-version: [prefer-stable]
+        dependency-version: [prefer-stable, prefer-lowest]
 
     name: PHP ${{ matrix.php }} - ${{ matrix.os }} - ${{ matrix.dependency-version }}
 
