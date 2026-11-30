@@ -8,7 +8,7 @@
 
 **Reportify** is a unified, high-performance report generation and document export engine for Laravel applications. Easily stream or export **PDFs (via mPDF)**, **Excel (.xlsx)**, **CSV**, **TXT**, and **ZIP archives** using clean Laravel syntax, event-driven background queues, and customizable Blade templates.
 
-> **Requirements:** PHP `^8.1` · Laravel `^9.0 – ^13.0` · `mpdf/mpdf ^8.0` · `maatwebsite/excel ^3.1`
+> **Requirements:** PHP `^8.1` (8.1 – 8.6) · Laravel `^9.0 – ^13.0` · `mpdf/mpdf ^8.0` · `maatwebsite/excel ^3.1`
 
 <details>
 <summary><strong>📑 Table of Contents</strong></summary>
