@@ -52,8 +52,9 @@ return [
     |
     */
     'mpdf' => [
-        'backtrack_limit'       => '1000000000',
-        'recursion_limit'       => '1000000000',
+        // Temporarily applied during mPDF instantiation and restored afterward.
+        'backtrack_limit'       => (int) env('REPORTIFY_PCRE_BACKTRACK_LIMIT', 1_000_000),
+        'recursion_limit'       => (int) env('REPORTIFY_PCRE_RECURSION_LIMIT', 1_000_000),
         'default_paper_size'    => 'A4',
         'default_orientation'   => 'P',
         'author'                => env('APP_NAME', 'Reportify'),

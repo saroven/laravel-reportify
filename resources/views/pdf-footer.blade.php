@@ -16,6 +16,7 @@
             </td>
         </tr>
     </table>
+    {{-- Rendered unescaped for custom footer markup; only pass trusted HTML. --}}
     @if(!empty($additional_footer ?? ''))
         <div style="margin-top: 2px;">{!! $additional_footer !!}</div>
     @endif

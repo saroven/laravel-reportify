@@ -19,11 +19,17 @@ enum ExportFormat: string
 
     public function isZip(): bool
     {
-        return str_ends_with($this->value, 'Zip');
+        return match ($this) {
+            self::PDF_ZIP, self::EXCEL_ZIP, self::CSV_ZIP, self::TXT_ZIP => true,
+            default => false,
+        };
     }
 
     public function isPdf(): bool
     {
-        return str_starts_with($this->value, 'pdf');
+        return match ($this) {
+            self::PDF, self::PDF_STREAM, self::PDF_CHUNK, self::PDF_ZIP => true,
+            default => false,
+        };
     }
 }

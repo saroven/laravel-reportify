@@ -17,12 +17,20 @@ class PdfEngine
 
     public function __construct(?Mpdf $mpdf = null)
     {
-        ini_set('pcre.backtrack_limit', (string) config('reportify.mpdf.backtrack_limit', '1000000000'));
-        ini_set('pcre.recursion_limit', (string) config('reportify.mpdf.recursion_limit', '1000000000'));
+        // Temporarily raise PCRE limits for Mpdf construction without leaking global state.
+        $origBacktrack = ini_get('pcre.backtrack_limit');
+        $origRecursion = ini_get('pcre.recursion_limit');
+
+        ini_set('pcre.backtrack_limit', (string) config('reportify.mpdf.backtrack_limit', '1000000'));
+        ini_set('pcre.recursion_limit', (string) config('reportify.mpdf.recursion_limit', '1000000'));
 
         $this->mpdf = $mpdf ?? new Mpdf();
+
+        ini_set('pcre.backtrack_limit', (string) $origBacktrack);
+        ini_set('pcre.recursion_limit', (string) $origRecursion);
+
         $this->mpdf->setAutoBottomMargin = 'stretch';
-        
+
         $author = (string) (config('reportify.mpdf.author') ?? config('app.name', 'Laravel'));
         $this->setAuthor($author);
     }
@@ -117,11 +125,11 @@ class PdfEngine
     public function export(string $fileName, string $path = 'exports/pdf'): string
     {
         $disk = (string) config('reportify.storage_disk', 'public');
-        [$path, $fileName] = $this->sanitizePathAndFileName($path, $fileName);
-        
+        [$path, $fileName] = $this->sanitizePathAndFileName($path, $fileName, $disk);
+
         $pdfContent = $this->generateAsString();
         $fullPath = $path ? "{$path}/{$fileName}.pdf" : "{$fileName}.pdf";
-        
+
         Storage::disk($disk)->put($fullPath, $pdfContent);
 
         return $fullPath;
@@ -159,9 +167,8 @@ class PdfEngine
         return $this->totalPages;
     }
 
-    private function sanitizePathAndFileName(string $path, string $fileName): array
+    private function sanitizePathAndFileName(string $path, string $fileName, string $disk): array
     {
-        $disk = (string) config('reportify.storage_disk', 'public');
         $path = empty($path) ? '' : rtrim($path, '/');
 
         if ($fileName === '') {

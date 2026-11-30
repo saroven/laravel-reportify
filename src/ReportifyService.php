@@ -164,7 +164,7 @@ class ReportifyService
             [$response, $additionalData] = $this->getModifiedResponse($response, $additionalData);
             $this->makeDirectory($context);
             $fileName = ($additionalData['filename'] ?? (str()->slug($title) . '-' . $this->fileUniqueHash)) . '.pdf';
-            
+
             $view = $view ?? config('reportify.views.empty_pdf', 'reportify::empty-pdf');
 
             $pdf = (new PdfEngine())
@@ -174,31 +174,7 @@ class ReportifyService
                 )
                 ->loadView($view, compact('response', 'request', 'additionalData'));
 
-            $headerMargin = 5;
-            if (!($additionalData['hidePdfHeader'] ?? false)) {
-                $headerHtml = $additionalData['headerHtml'] ?? '';
-                $headerMargin = isset($additionalData['headerMargin'])
-                    ? (int) $additionalData['headerMargin']
-                    : $this->determineHeaderMargin($headerHtml);
-                $headerMargin += (int) ($additionalData['additionalHeaderMargin'] ?? 0);
-                $pdf->loadHeader(config('reportify.views.pdf_header', 'reportify::pdf-header'), [
-                    'header_html' => $headerHtml,
-                ]);
-            }
-
-            $bottomMargin = 2;
-            if (!($additionalData['hidePdfFooter'] ?? false)) {
-                $bottomMargin = 15;
-                $pdf->loadFooter(config('reportify.views.pdf_footer', 'reportify::pdf-footer'), [
-                    'hide_page_number' => $additionalData['hidePageNumber'] ?? false,
-                    'hide_print_date' => $additionalData['hidePrintDate'] ?? false,
-                    'hide_print_by' => $additionalData['hidePrintBy'] ?? false,
-                    'hide_powered_by' => $additionalData['hidePoweredBy'] ?? false,
-                    'hide_version_number' => $additionalData['hideVersionNumber'] ?? false,
-                    'additional_footer' => $additionalData['additionalFooter'] ?? '',
-                    'authUserInfo' => $this->authUserInfo,
-                ]);
-            }
+            [$headerMargin, $bottomMargin] = $this->applyPdfHeaderFooter($pdf, $additionalData);
 
             return $pdf->setPageMargins(5, 5, $headerMargin, $bottomMargin)->export($fileName, $context);
         } catch (Exception $e) {
@@ -297,50 +273,31 @@ class ReportifyService
         string $view,
         array $additionalData = []
     ): \Illuminate\Http\Response {
-        [$response, $additionalData] = $this->getModifiedResponse($response, $additionalData);
-        $fileName = ($additionalData['filename'] ?? (str()->slug($title) . '-' . $this->fileUniqueHash)) . '.pdf';
+        try {
+            [$response, $additionalData] = $this->getModifiedResponse($response, $additionalData);
+            $fileName = ($additionalData['filename'] ?? (str()->slug($title) . '-' . $this->fileUniqueHash)) . '.pdf';
 
-        $pdf = (new PdfEngine())
-            ->setPaper(
-                $additionalData['paper_size'] ?? config('reportify.mpdf.default_paper_size', 'A4'),
-                $additionalData['orientation'] ?? config('reportify.mpdf.default_orientation', 'P')
-            )
-            ->loadView($view, compact('response', 'request', 'additionalData'));
+            $pdf = (new PdfEngine())
+                ->setPaper(
+                    $additionalData['paper_size'] ?? config('reportify.mpdf.default_paper_size', 'A4'),
+                    $additionalData['orientation'] ?? config('reportify.mpdf.default_orientation', 'P')
+                )
+                ->loadView($view, compact('response', 'request', 'additionalData'));
 
-        $headerMargin = 5;
-        if (!($additionalData['hidePdfHeader'] ?? false)) {
-            $headerHtml = $additionalData['headerHtml'] ?? '';
-            $headerMargin = isset($additionalData['headerMargin'])
-                ? (int) $additionalData['headerMargin']
-                : $this->determineHeaderMargin($headerHtml);
-            $headerMargin += (int) ($additionalData['additionalHeaderMargin'] ?? 0);
-            $pdf->loadHeader(config('reportify.views.pdf_header', 'reportify::pdf-header'), [
-                'header_html' => $headerHtml,
+            [$headerMargin, $bottomMargin] = $this->applyPdfHeaderFooter($pdf, $additionalData);
+
+            $pdf->setPageMargins(5, 5, $headerMargin, $bottomMargin);
+
+            $content = $pdf->generateAsString();
+
+            return response($content, 200, [
+                'Content-Type'        => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="' . $fileName . '"',
             ]);
+        } catch (Exception $e) {
+            Log::error('Reportify PDF Stream Error: ' . $e->getMessage(), ['exception' => $e]);
+            abort(500, 'PDF could not be generated: ' . $e->getMessage());
         }
-
-        $bottomMargin = 2;
-        if (!($additionalData['hidePdfFooter'] ?? false)) {
-            $bottomMargin = 15;
-            $pdf->loadFooter(config('reportify.views.pdf_footer', 'reportify::pdf-footer'), [
-                'hide_page_number'    => $additionalData['hidePageNumber'] ?? false,
-                'hide_print_date'     => $additionalData['hidePrintDate'] ?? false,
-                'hide_print_by'       => $additionalData['hidePrintBy'] ?? false,
-                'hide_powered_by'     => $additionalData['hidePoweredBy'] ?? false,
-                'hide_version_number' => $additionalData['hideVersionNumber'] ?? false,
-                'additional_footer'   => $additionalData['additionalFooter'] ?? '',
-                'authUserInfo'        => $this->authUserInfo,
-            ]);
-        }
-
-        $pdf->setPageMargins(5, 5, $headerMargin, $bottomMargin);
-        
-        $content = $pdf->generateAsString();
-        
-        return response($content, 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="' . $fileName . '"',
-        ]);
     }
 
     public function prepareZip(
@@ -356,32 +313,35 @@ class ReportifyService
 
             $exportMethod = 'export' . ucfirst($type);
             $this->makeDirectory($context);
-            
+
             $customFileName = $additionalData['filename'] ?? null;
             $fileName = ($customFileName ?? (str()->slug($title) . '-' . $this->fileUniqueHash)) . '.zip';
-            
+
             [$response, $additionalData] = $this->getModifiedResponse($response, $additionalData);
             $chunkedFiles = [];
             $responseChunks = collect($response)->chunk($this->chunkSize);
 
             foreach ($responseChunks as $index => $responseChunk) {
                 $part = $index + 1;
-                $additionalData['firstLoop'] = ($index === 0);
-                $additionalData['lastLoop'] = ($index === $responseChunks->count() - 1);
+
+                $chunkAdditionalData = array_merge($additionalData, [
+                    'firstLoop' => ($index === 0),
+                    'lastLoop'  => ($index === $responseChunks->count() - 1),
+                ]);
 
                 if ($customFileName) {
-                    $additionalData['filename'] = str()->slug("{$customFileName} (Part {$part})") . '-' . $this->fileUniqueHash;
+                    $chunkAdditionalData['filename'] = str()->slug("{$customFileName} (Part {$part})") . '-' . $this->fileUniqueHash;
                 }
 
-                $chunkedFile = $this->{$exportMethod}($request, $responseChunk, 'exports/chunks', "{$title} (Part {$part})", $view, $additionalData);
-                
+                $chunkedFile = $this->{$exportMethod}($request, $responseChunk, 'exports/chunks', "{$title} (Part {$part})", $view, $chunkAdditionalData);
+
                 if (empty($chunkedFile)) {
                     if (!empty($chunkedFiles)) {
                         Storage::disk($this->disk)->delete($chunkedFiles);
                     }
                     throw new Exception("Failed to save chunk file part {$part}");
                 }
-                
+
                 $chunkedFiles[] = $chunkedFile;
             }
 
@@ -398,13 +358,19 @@ class ReportifyService
             $zipPath = Storage::disk($this->disk)->path("{$context}/{$fileName}");
 
             if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
+                $addedCount = 0;
                 foreach ($chunkedFiles as $file) {
                     $absFile = Storage::disk($this->disk)->path($file);
                     if (File::exists($absFile)) {
                         $zip->addFile($absFile, basename($absFile));
+                        $addedCount++;
                     }
                 }
                 $zip->close();
+
+                if ($addedCount === 0) {
+                    throw new Exception('ZIP archive could not be built: no chunk files were found on disk.');
+                }
             }
 
             Storage::disk($this->disk)->delete($chunkedFiles);
@@ -412,13 +378,6 @@ class ReportifyService
         } catch (Exception $e) {
             Log::error('Reportify ZIP Export Error: ' . $e->getMessage(), ['exception' => $e]);
             return null;
-        }
-    }
-
-    public function makeDirectory(string $context): void
-    {
-        if (!Storage::disk($this->disk)->exists($context)) {
-            Storage::disk($this->disk)->makeDirectory($context);
         }
     }
 
@@ -450,7 +409,7 @@ class ReportifyService
             foreach ($files as $file) {
                 $fullPath = Storage::disk($this->disk)->path($file);
                 $pageCount = $mPdf->setSourceFile($fullPath);
-                
+
                 for ($i = 1; $i <= $pageCount; $i++) {
                     $mPdf->AddPage();
                     $tplIdx = $mPdf->importPage($i);
@@ -459,12 +418,13 @@ class ReportifyService
             }
 
             $pdf->export($fileName, $context);
-            
-            Storage::disk($this->disk)->delete($files);
+
             return "{$context}/{$fileName}";
         } catch (Exception $e) {
             Log::error('Reportify PDF Merge Error: ' . $e->getMessage(), ['exception' => $e]);
             return null;
+        } finally {
+            Storage::disk($this->disk)->delete($files);
         }
     }
 
@@ -519,6 +479,42 @@ class ReportifyService
         }
     }
 
+    /**
+     * Configure the PDF header, footer, and return the resulting vertical margins.
+     *
+     * @return array{int, int} [$headerMargin, $bottomMargin]
+     */
+    private function applyPdfHeaderFooter(PdfEngine $pdf, array $additionalData): array
+    {
+        $headerMargin = 5;
+        if (!($additionalData['hidePdfHeader'] ?? false)) {
+            $headerHtml = $additionalData['headerHtml'] ?? '';
+            $headerMargin = isset($additionalData['headerMargin'])
+                ? (int) $additionalData['headerMargin']
+                : $this->determineHeaderMargin($headerHtml);
+            $headerMargin += (int) ($additionalData['additionalHeaderMargin'] ?? 0);
+            $pdf->loadHeader(config('reportify.views.pdf_header', 'reportify::pdf-header'), [
+                'header_html' => $headerHtml,
+            ]);
+        }
+
+        $bottomMargin = 2;
+        if (!($additionalData['hidePdfFooter'] ?? false)) {
+            $bottomMargin = 15;
+            $pdf->loadFooter(config('reportify.views.pdf_footer', 'reportify::pdf-footer'), [
+                'hide_page_number'    => $additionalData['hidePageNumber'] ?? false,
+                'hide_print_date'     => $additionalData['hidePrintDate'] ?? false,
+                'hide_print_by'       => $additionalData['hidePrintBy'] ?? false,
+                'hide_powered_by'     => $additionalData['hidePoweredBy'] ?? false,
+                'hide_version_number' => $additionalData['hideVersionNumber'] ?? false,
+                'additional_footer'   => $additionalData['additionalFooter'] ?? '',
+                'authUserInfo'        => $this->authUserInfo,
+            ]);
+        }
+
+        return [$headerMargin, $bottomMargin];
+    }
+
     public function determineHeaderMargin(string $headerHtml, ?int $headerMargin = null): int
     {
         $headerMargin ??= (int) config('reportify.mpdf.default_header_margin', 28);
@@ -527,10 +523,11 @@ class ReportifyService
             return $headerMargin;
         }
 
+        // Exclude <table since rows are already counted via <tr.
         $blockTags = [
             '<address', '<article', '<aside', '<blockquote', '<canvas', '<dd', '<div', '<dl', '<dt', '<fieldset', '<figcaption',
             '<figure', '<footer', '<form', '<h1', '<h2', '<h3', '<h4', '<h5', '<h6', '<header', '<hr', '<li', '<main', '<nav',
-            '<noscript', '<ol', '<p', '<pre', '<section', '<table', '<tfoot', '<ul', '<video',
+            '<noscript', '<ol', '<p', '<pre', '<section', '<tfoot', '<ul', '<video',
         ];
 
         $blockCount = 0;
@@ -550,5 +547,12 @@ class ReportifyService
         $extraMargin = (int) ceil($extraHeight * 0.25);
 
         return $headerMargin + $extraMargin;
+    }
+
+    private function makeDirectory(string $context): void
+    {
+        if (!Storage::disk($this->disk)->exists($context)) {
+            Storage::disk($this->disk)->makeDirectory($context);
+        }
     }
 }

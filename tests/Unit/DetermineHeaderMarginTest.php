@@ -78,9 +78,11 @@ it('adds extra margin for table rows in header html', function () {
 
     $service = new ReportifyService();
 
+    // A single-row table contributes via <tr (rowCount=1, blockCount=0):
+    // extraHeight = (0*15) + (1*15) + (1*15) = 30 -> extraMargin = ceil(30 * 0.25) = 8 -> total = 36
     $result = $service->determineHeaderMargin('<table><tr><td>Name</td></tr></table>');
 
-    expect($result)->toBeGreaterThan(28);
+    expect($result)->toBe(36);
 });
 
 it('estimates text lines from character length when no block or row tags are present', function () {

@@ -26,7 +26,6 @@ class ProcessReportJob implements ShouldQueue
 
     public int $tries = 1;
     public int $timeout = 3600;
-    public int $backoff = 90;
 
     private string $type;
     private string $title;
@@ -78,11 +77,12 @@ class ProcessReportJob implements ShouldQueue
 
         ExportStarted::dispatch($this->authUser, $this->title, $this->exportType, $this->payload, $this->exportId);
 
-        if (ExportFormat::tryFrom($this->exportType) === null) {
+        $format = ExportFormat::tryFrom($this->exportType);
+        if ($format === null) {
             throw new Exception("Export process failed! Unknown export format: {$this->exportType}");
         }
 
-        if ($this->exportType === ExportFormat::PDF_STREAM->value) {
+        if ($format === ExportFormat::PDF_STREAM) {
             throw new Exception(
                 "Export process failed! 'pdfStream' is a browser-only streaming format and cannot be run in a background job."
             );
@@ -94,20 +94,20 @@ class ProcessReportJob implements ShouldQueue
             throw new Exception('Export process failed! No data found for the given criteria.');
         }
 
-        $exportMethod = 'export' . ucfirst($this->exportType);
-        
-        if (!method_exists($reportifyService, $exportMethod)) {
-            throw new Exception("Export method '{$exportMethod}' is not supported.");
-        }
-
-        $filePath = $reportifyService->{$exportMethod}(
-            $this->payload,
-            $response,
-            $this->context,
-            $this->title,
-            $this->view,
-            $this->additionalData
-        );
+        $filePath = match ($format) {
+            ExportFormat::PDF        => $reportifyService->exportPdf($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::PDF_CHUNK  => $reportifyService->exportPdfChunk($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::PDF_ZIP    => $reportifyService->exportPdfZip($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::EXCEL      => $reportifyService->exportExcel($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::EXCEL_ZIP  => $reportifyService->exportExcelZip($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::CSV        => $reportifyService->exportCsv($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::CSV_ZIP    => $reportifyService->exportCsvZip($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::TXT        => $reportifyService->exportTxt($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::TXT_ZIP    => $reportifyService->exportTxtZip($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
+            ExportFormat::PDF_STREAM => throw new Exception(
+                "Export process failed! 'pdfStream' is a browser-only streaming format and cannot be run in a background job."
+            ),
+        };
 
         if (!$this->hideNoDataException && empty($filePath)) {
             throw new Exception('Export process failed! Output file could not be generated.');
@@ -138,12 +138,20 @@ class ProcessReportJob implements ShouldQueue
 
     private function isEmptyResponse(mixed $response): bool
     {
-        if (is_array($response)) {
-            return empty($response);
+        if ($response instanceof \Countable) {
+            return count($response) === 0;
         }
 
         if ($response instanceof Collection) {
             return $response->isEmpty();
+        }
+
+        if (is_array($response)) {
+            return empty($response);
+        }
+
+        if (is_string($response) || is_numeric($response)) {
+            return $response === '';
         }
 
         return empty($response);
