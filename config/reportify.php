@@ -31,7 +31,18 @@ return [
     | Relative directory path within the storage disk for saving exported files.
     |
     */
-    'export_directory' => 'exports',
+    'export_directory' => env('REPORTIFY_EXPORT_DIRECTORY', 'exports'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | UI Framework
+    |--------------------------------------------------------------------------
+    |
+    | CSS framework preset for the <x-reportify-buttons /> Blade component.
+    | Supported: 'bootstrap', 'tailwind'.
+    |
+    */
+    'ui_framework' => env('REPORTIFY_UI_FRAMEWORK', 'bootstrap'),
 
     /*
     |--------------------------------------------------------------------------
