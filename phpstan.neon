@@ -3,7 +3,4 @@ parameters:
     paths:
         - src
     ignoreErrors:
-        # Laravel global helpers & mPDF dynamic properties
-        - '#Function (auth|back|config|request|response|abort|app|view|now|str|collect) not found\.#'
-        - '#Access to an undefined property Mpdf\\Mpdf::\$#'
-        - '#Call to an undefined static method Illuminate\\Support\\Facades\\#'
+        - identifier: trait.unused

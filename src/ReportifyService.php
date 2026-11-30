@@ -19,7 +19,7 @@ use Saroven\Reportify\Support\ExportOptions;
 
 class ReportifyService
 {
-    private int|string|null $authUser;
+    private int|string $authUser;
     private mixed $authUserInfo;
     private string $fileUniqueHash;
     private int $chunkSize;
@@ -32,7 +32,7 @@ class ReportifyService
     public function __construct(array $data = [], string|int|null $user = null)
     {
         $this->disk = (string) config('reportify.storage_disk', 'public');
-        $this->forUser($user ?? auth()->user()?->id ?? 0);
+        $this->forUser($user ?? auth()->guard()->id() ?? 0);
 
         $this->fileUniqueHash = (string) ($data['export_id'] ?? (now()->format('Ymd-His-u') . '-' . strtolower(str()->random(6))));
         $this->chunkSize = (int) ($data['data_chunk_size'] ?? config('reportify.chunk_size', 2000));

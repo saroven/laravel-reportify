@@ -31,7 +31,7 @@ class ProcessReportJob implements ShouldQueue
     private string $title;
     private string $context;
     private array $payload;
-    private int|string|null $authUser;
+    private int|string $authUser;
     private string $exportType;
     private ?string $view;
     private array $additionalData;
@@ -61,7 +61,7 @@ class ProcessReportJob implements ShouldQueue
         $this->payload = $requestData;
         $this->exportType = (string) ($this->payload['export'] ?? 'excel');
         $this->context = (string) ($additionalData['file_dir'] ?? config('reportify.export_directory', 'exports') . '/' . $this->exportType);
-        $this->authUser = $user ?? auth()->user()?->id ?? 0;
+        $this->authUser = $user ?? auth()->guard()->id() ?? 0;
         $this->view = $view;
         $this->additionalData = $additionalData;
         $this->hideNoDataException = (bool) ($additionalData['no_data_exception_disabled'] ?? false);
@@ -104,9 +104,6 @@ class ProcessReportJob implements ShouldQueue
             ExportFormat::CSV_ZIP    => $reportifyService->exportCsvZip($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
             ExportFormat::TXT        => $reportifyService->exportTxt($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
             ExportFormat::TXT_ZIP    => $reportifyService->exportTxtZip($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
-            ExportFormat::PDF_STREAM => throw new Exception(
-                "Export process failed! 'pdfStream' is a browser-only streaming format and cannot be run in a background job."
-            ),
         };
 
         if (!$this->hideNoDataException && empty($filePath)) {
@@ -140,10 +137,6 @@ class ProcessReportJob implements ShouldQueue
     {
         if ($response instanceof \Countable) {
             return count($response) === 0;
-        }
-
-        if ($response instanceof Collection) {
-            return $response->isEmpty();
         }
 
         if (is_array($response)) {

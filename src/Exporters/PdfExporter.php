@@ -254,7 +254,7 @@ class PdfExporter implements Exporter
         }
     }
 
-    private function modifyPdfFooter(string $context, string $fileName, ExportOptions $options, string $disk): ?string
+    private function modifyPdfFooter(string $context, string $fileName, ExportOptions $options, string $disk): string
     {
         try {
             $filePath = "{$context}/{$fileName}";
@@ -269,10 +269,6 @@ class PdfExporter implements Exporter
             $pdf = (new PdfEngine())
                 ->setPaper($options->paperSize, $options->orientation)
                 ->setPageMargins(5, 5, $headerMargin, 15);
-
-            if (!method_exists($pdf->getInstance(), 'setSourceFile')) {
-                return $filePath;
-            }
 
             $pdf->loadFooter(config('reportify.views.pdf_footer', 'reportify::pdf-footer'), [
                 'hide_page_number'    => $options->hidePageNumber,
