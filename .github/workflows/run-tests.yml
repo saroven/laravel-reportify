@@ -37,3 +37,7 @@ jobs:
 
       - name: Execute tests
         run: vendor/bin/pest
+
+      - name: Static analysis
+        if: matrix.dependency-version == 'prefer-stable'
+        run: vendor/bin/phpstan analyse --no-progress
