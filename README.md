@@ -604,15 +604,27 @@ When using `stancl/tenancy`, background exports are automatically tenant-aware v
 
 ---
 
-## 🧪 Testing
+## 🧪 Testing & Static Analysis
 
-Run the test suite using Pest PHP:
+Run the test suite using Pest PHP (72 tests, 153 assertions):
 
 ```bash
+composer test
+# or directly:
 vendor/bin/pest
 ```
 
-53 tests, 94 assertions.
+Run static analysis using PHPStan:
+
+```bash
+composer analyse
+```
+
+---
+
+## 📋 Changelog
+
+Please see [CHANGELOG.md](CHANGELOG.md) for recent changes and release history.
 
 ---
 
