@@ -385,6 +385,12 @@ Include `<x-reportify-scripts />` in your master layout template (`layouts/app.b
 </html>
 ```
 
+To use the Tailwind CSS preset instead of Bootstrap 5, pass `ui-framework="tailwind"` or set `REPORTIFY_UI_FRAMEWORK=tailwind` in your `.env`:
+
+```html
+<x-reportify-buttons ui-framework="tailwind" ... />
+```
+
 ---
 
 ## ⚙️ Configuration Reference (`config/reportify.php`)
@@ -393,15 +399,16 @@ Include `<x-reportify-scripts />` in your master layout template (`layouts/app.b
 return [
     'storage_disk'     => env('REPORTIFY_STORAGE_DISK', 'public'),
     'force_sync'       => (bool) env('REPORTIFY_FORCE_SYNC', false),
-    'export_directory' => 'exports',
+    'export_directory' => env('REPORTIFY_EXPORT_DIRECTORY', 'exports'),
+    'ui_framework'     => env('REPORTIFY_UI_FRAMEWORK', 'bootstrap'),
     'chunk_size'       => (int) env('REPORTIFY_CHUNK_SIZE', 2000),
 
     'mpdf' => [
-        'backtrack_limit'       => '1000000000',
-        'recursion_limit'       => '1000000000',
+        'backtrack_limit'       => (int) env('REPORTIFY_PCRE_BACKTRACK_LIMIT', 1_000_000),
+        'recursion_limit'       => (int) env('REPORTIFY_PCRE_RECURSION_LIMIT', 1_000_000),
         'default_paper_size'    => 'A4',
         'default_orientation'   => 'P',
-        'author'                => env('APP_NAME', 'Laravel'),
+        'author'                => env('APP_NAME', 'Reportify'),
         'default_header_margin' => 28,
     ],
 
@@ -415,9 +422,26 @@ return [
 
 ---
 
-## 🗂 `$additionalData` Reference
+## 🗂 `$additionalData` & `ExportOptions` Reference
 
-All export methods accept an `$additionalData` array for per-report customisation. The most commonly used keys:
+All export methods accept either an `$additionalData` array or a typed `Saroven\Reportify\Support\ExportOptions` DTO for per-report customisation:
+
+```php
+use Saroven\Reportify\Facades\Reportify;
+use Saroven\Reportify\Support\ExportOptions;
+
+$options = new ExportOptions(
+    filename: 'monthly-report',
+    paperSize: 'A4',
+    orientation: 'L',
+    hidePrintBy: true,
+);
+
+Reportify::forUser(auth()->id())
+    ->exportPdf([], $rows, 'exports', 'Monthly Report', 'reports.monthly', $options);
+```
+
+The most commonly used `$additionalData` keys:
 
 | Key | Type | Description |
 |-----|------|-------------|
