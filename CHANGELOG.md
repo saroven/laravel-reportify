@@ -2,6 +2,17 @@
 
 All notable changes to `laravel-reportify` will be documented in this file.
 
+## [1.2.2] - 2026-12-22
+
+### Fixed
+- Dispatched `ExportFailed` when synchronous exports fail via `HasReportify::exportReport()`, and added support for `Reportable` object instances and `$userId` forwarding in `HasReportify::streamReport()`.
+- Validated export formats before dispatching `ExportStarted` in `ProcessReportJob`, rejected non-`Reportable` class strings, and rethrew captured `ReportifyService` errors so `ExportCompleted` is never dispatched on failure.
+- Generated per-export unique hashes in `ReportifyService` to prevent filename collisions on reused Facade instances, and clamped `chunk_size` to a minimum of `1`.
+- Passed `$disk` to `PdfEngine::export()`, applied PCRE limits in `PdfEngine::setPaper()`, and guarded `setPaper()` after `loadHeader()` / `loadFooter()`.
+- Scoped temporary PDF/ZIP chunk directories by `fileUniqueHash`, staged chunks in local temp directories for remote Flysystem disk compatibility, and threw an exception when `ZipArchive::open()` fails.
+- Fixed `ArrayExport::headings()` for falsy scalar first elements, normalized `BackedEnum` / `DateTimeInterface` / `Stringable` values in `ArrayExport` and `TxtExporter`, and avoided trailing newlines on empty TXT exports.
+- Fixed `disabled => false` handling in Bootstrap and Tailwind `<x-reportify-buttons />` views, honored `hidePoweredBy` and `hideVersionNumber` in `pdf-footer.blade.php`, and guarded `options` in `reportify.js` / `scripts.blade.php`.
+
 ## [1.2.1] - 2026-11-30
 
 ### Added
