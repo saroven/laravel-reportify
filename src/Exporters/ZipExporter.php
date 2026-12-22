@@ -34,89 +34,107 @@ class ZipExporter
     ): string {
         $customFileName = $options->filename;
         $fileName = ($customFileName ?? (str()->slug($title) . '-' . $fileUniqueHash)) . '.zip';
+        $chunkDir = rtrim((string) config('reportify.export_directory', 'exports'), '/') . '/chunks/' . $fileUniqueHash;
 
-        if (!Storage::disk($disk)->exists('exports/chunks')) {
-            Storage::disk($disk)->makeDirectory('exports/chunks');
+        if (!Storage::disk($disk)->exists($chunkDir)) {
+            Storage::disk($disk)->makeDirectory($chunkDir);
         }
 
         $chunkedFiles = [];
         $responseChunks = collect($response)->chunk($chunkSize);
+        $tempDir = sys_get_temp_dir() . '/reportify_zip_' . uniqid('', true);
 
-        foreach ($responseChunks as $index => $responseChunk) {
-            $part = $index + 1;
-            $overrides = [
-                'firstLoop' => ($index === 0),
-                'lastLoop'  => ($index === $responseChunks->count() - 1),
-            ];
+        try {
+            foreach ($responseChunks as $index => $responseChunk) {
+                $part = $index + 1;
+                $overrides = [
+                    'firstLoop' => ($index === 0),
+                    'lastLoop'  => ($index === $responseChunks->count() - 1),
+                ];
 
-            if ($customFileName) {
-                $overrides['filename'] = str()->slug("{$customFileName} (Part {$part})") . '-' . $fileUniqueHash;
-            }
+                if ($customFileName) {
+                    $overrides['filename'] = str()->slug("{$customFileName} (Part {$part})") . '-' . $fileUniqueHash;
+                }
 
-            $chunkOptions = $options->merge($overrides);
+                $chunkOptions = $options->merge($overrides);
 
-            try {
-                $chunkedFile = $exporter->export(
+                $chunkedFiles[] = $exporter->export(
                     $request,
                     $responseChunk,
-                    'exports/chunks',
+                    $chunkDir,
                     "{$title} (Part {$part})",
                     $view,
                     $chunkOptions,
                     $disk,
                     $fileUniqueHash,
                 );
-            } catch (Exception $e) {
-                if (!empty($chunkedFiles)) {
-                    Storage::disk($disk)->delete($chunkedFiles);
-                }
-                throw $e;
             }
 
-            $chunkedFiles[] = $chunkedFile;
-        }
+            if (!$hideNoDataException && empty($chunkedFiles)) {
+                throw new Exception('No data found for ZIP package generation.');
+            }
 
-        if (!$hideNoDataException && empty($chunkedFiles)) {
-            throw new Exception('No data found for ZIP package generation.');
-        }
+            if (empty($chunkedFiles)) {
+                $emptyView = ($type === 'pdf') ? config('reportify.views.empty_pdf', 'reportify::empty-pdf') : null;
+                $chunkedFiles[] = $exporter->export(
+                    $request,
+                    [],
+                    $chunkDir,
+                    'Empty ' . strtoupper($type),
+                    $emptyView,
+                    new ExportOptions(),
+                    $disk,
+                    $fileUniqueHash,
+                );
+            }
 
-        if (empty($chunkedFiles)) {
-            $emptyView = ($type === 'pdf') ? config('reportify.views.empty_pdf', 'reportify::empty-pdf') : null;
-            $chunkedFiles[] = $exporter->export(
-                $request,
-                [],
-                'exports/chunks',
-                'Empty ' . strtoupper($type),
-                $emptyView,
-                new ExportOptions(),
-                $disk,
-                $fileUniqueHash,
-            );
-        }
+            @mkdir($tempDir, 0755, true);
+            $localZipPath = "{$tempDir}/{$fileName}";
 
-        $zip = new ZipArchive();
-        $zipPath = Storage::disk($disk)->path("{$context}/{$fileName}");
+            $zip = new ZipArchive();
+            $openResult = $zip->open($localZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+            if ($openResult !== true) {
+                throw new Exception("ZIP archive could not be opened at '{$localZipPath}' (ZipArchive error code: {$openResult}).");
+            }
 
-        try {
-            if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true) {
-                $addedCount = 0;
-                foreach ($chunkedFiles as $file) {
-                    $absFile = Storage::disk($disk)->path($file);
-                    if (File::exists($absFile)) {
-                        $zip->addFile($absFile, basename($absFile));
-                        $addedCount++;
+            $addedCount = 0;
+            foreach ($chunkedFiles as $file) {
+                $content = Storage::disk($disk)->get($file);
+                if ($content !== null) {
+                    $localChunk = "{$tempDir}/" . basename($file);
+                    file_put_contents($localChunk, $content);
+                    $zip->addFile($localChunk, basename($file));
+                    $addedCount++;
+                }
+            }
+            $zip->close();
+
+            if ($addedCount === 0) {
+                throw new Exception('ZIP archive could not be built: no chunk files were found on disk.');
+            }
+
+            $targetPath = "{$context}/{$fileName}";
+            $zipBytes = file_get_contents($localZipPath);
+            if ($zipBytes === false) {
+                throw new Exception("Failed to read generated ZIP archive from '{$localZipPath}'.");
+            }
+
+            Storage::disk($disk)->put($targetPath, $zipBytes);
+
+            return $targetPath;
+        } finally {
+            if (is_dir($tempDir)) {
+                foreach (scandir($tempDir) ?: [] as $item) {
+                    if ($item !== '.' && $item !== '..') {
+                        @unlink("{$tempDir}/{$item}");
                     }
                 }
-                $zip->close();
-
-                if ($addedCount === 0) {
-                    throw new Exception('ZIP archive could not be built: no chunk files were found on disk.');
-                }
+                @rmdir($tempDir);
             }
-        } finally {
-            Storage::disk($disk)->delete($chunkedFiles);
+            if (!empty($chunkedFiles)) {
+                Storage::disk($disk)->delete($chunkedFiles);
+            }
+            Storage::disk($disk)->deleteDirectory($chunkDir);
         }
-
-        return "{$context}/{$fileName}";
     }
 }

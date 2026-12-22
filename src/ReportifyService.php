@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Saroven\Reportify;
 
-use Exception;
+use Throwable;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -21,10 +21,11 @@ class ReportifyService
 {
     private int|string $authUser;
     private mixed $authUserInfo;
-    private string $fileUniqueHash;
+    private ?string $defaultExportId;
     private int $chunkSize;
     private bool $hideNoDataException;
     private string $disk;
+    private ?Throwable $lastError = null;
 
     /**
      * @param array<string, mixed> $data
@@ -34,9 +35,14 @@ class ReportifyService
         $this->disk = (string) config('reportify.storage_disk', 'public');
         $this->forUser($user ?? auth()->guard()->id() ?? 0);
 
-        $this->fileUniqueHash = (string) ($data['export_id'] ?? (now()->format('Ymd-His-u') . '-' . strtolower(str()->random(6))));
-        $this->chunkSize = (int) ($data['data_chunk_size'] ?? config('reportify.chunk_size', 2000));
+        $this->defaultExportId = isset($data['export_id']) ? (string) $data['export_id'] : null;
+        $this->chunkSize = max(1, (int) ($data['data_chunk_size'] ?? config('reportify.chunk_size', 2000)));
         $this->hideNoDataException = (bool) ($data['no_data_exception_disabled'] ?? false);
+    }
+
+    public function getLastError(): ?Throwable
+    {
+        return $this->lastError;
     }
 
     /**
@@ -230,6 +236,8 @@ class ReportifyService
         ?string $view = null,
         ExportOptions|array $additionalData = []
     ): ?string {
+        $this->lastError = null;
+
         try {
             $this->makeDirectory($context);
             [$response, $options] = $this->resolveEnvelope($response, $additionalData);
@@ -242,11 +250,12 @@ class ReportifyService
                 $view,
                 $options,
                 $this->disk,
-                $this->fileUniqueHash,
+                $this->resolveUniqueHash($options),
                 $this->chunkSize,
                 $this->hideNoDataException,
             );
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            $this->lastError = $e;
             Log::error('Reportify PDF Chunk Export Error: ' . $e->getMessage(), ['exception' => $e]);
             return null;
         }
@@ -265,6 +274,8 @@ class ReportifyService
         string $view,
         ExportOptions|array $additionalData = []
     ): Response {
+        $this->lastError = null;
+
         try {
             [$response, $options] = $this->resolveEnvelope($response, $additionalData);
 
@@ -274,9 +285,10 @@ class ReportifyService
                 $title,
                 $view,
                 $options,
-                $this->fileUniqueHash,
+                $this->resolveUniqueHash($options),
             );
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            $this->lastError = $e;
             Log::error('Reportify PDF Stream Error: ' . $e->getMessage(), ['exception' => $e]);
             abort(500, 'PDF could not be generated: ' . $e->getMessage());
         }
@@ -296,6 +308,8 @@ class ReportifyService
         ?string $view = null,
         ExportOptions|array $additionalData = []
     ): ?string {
+        $this->lastError = null;
+
         try {
             $exporter = $this->resolveExporter($type);
             $this->makeDirectory($context);
@@ -311,11 +325,12 @@ class ReportifyService
                 $view,
                 $options,
                 $this->disk,
-                $this->fileUniqueHash,
+                $this->resolveUniqueHash($options),
                 $this->chunkSize,
                 $this->hideNoDataException,
             );
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            $this->lastError = $e;
             Log::error('Reportify ZIP Export Error: ' . $e->getMessage(), ['exception' => $e]);
             return null;
         }
@@ -336,6 +351,8 @@ class ReportifyService
         ?string $view,
         ExportOptions|array $additionalData,
     ): ?string {
+        $this->lastError = null;
+
         try {
             [$response, $options] = $this->resolveEnvelope($response, $additionalData);
             $this->makeDirectory($context);
@@ -348,12 +365,20 @@ class ReportifyService
                 $view,
                 $options,
                 $this->disk,
-                $this->fileUniqueHash,
+                $this->resolveUniqueHash($options),
             );
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
+            $this->lastError = $e;
             Log::error("Reportify {$label} Export Error: " . $e->getMessage(), ['exception' => $e]);
             return null;
         }
+    }
+
+    private function resolveUniqueHash(ExportOptions $options): string
+    {
+        return $options->exportId
+            ?? $this->defaultExportId
+            ?? (now()->format('Ymd-His-u') . '-' . strtolower(str()->random(6)));
     }
 
     private function resolveExporter(string $type): Exporter
@@ -363,7 +388,7 @@ class ReportifyService
             'excel' => new ExcelExporter(ExcelType::XLSX, 'xlsx'),
             'csv'   => new ExcelExporter(ExcelType::CSV, 'csv'),
             'txt'   => new TxtExporter(),
-            default => throw new Exception("Unsupported ZIP export type: {$type}"),
+            default => throw new \InvalidArgumentException("Unsupported ZIP export type: {$type}"),
         };
     }
 

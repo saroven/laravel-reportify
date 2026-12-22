@@ -14,8 +14,21 @@ class PdfEngine
     protected Mpdf $mpdf;
     private string $bodyHtml = '';
     private int $totalPages = 0;
+    private bool $hasHeaderOrFooter = false;
 
     public function __construct(?Mpdf $mpdf = null)
+    {
+        $this->mpdf = $mpdf ?? $this->createMpdf();
+        $this->mpdf->setAutoBottomMargin = 'stretch';
+
+        $author = (string) (config('reportify.mpdf.author') ?? config('app.name', 'Laravel'));
+        $this->setAuthor($author);
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function createMpdf(array $config = []): Mpdf
     {
         // Temporarily raise PCRE limits for Mpdf construction without leaking global state.
         $origBacktrack = ini_get('pcre.backtrack_limit');
@@ -24,15 +37,12 @@ class PdfEngine
         ini_set('pcre.backtrack_limit', (string) config('reportify.mpdf.backtrack_limit', '1000000'));
         ini_set('pcre.recursion_limit', (string) config('reportify.mpdf.recursion_limit', '1000000'));
 
-        $this->mpdf = $mpdf ?? new Mpdf();
-
-        ini_set('pcre.backtrack_limit', (string) $origBacktrack);
-        ini_set('pcre.recursion_limit', (string) $origRecursion);
-
-        $this->mpdf->setAutoBottomMargin = 'stretch';
-
-        $author = (string) (config('reportify.mpdf.author') ?? config('app.name', 'Laravel'));
-        $this->setAuthor($author);
+        try {
+            return new Mpdf($config);
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $origBacktrack);
+            ini_set('pcre.recursion_limit', (string) $origRecursion);
+        }
     }
 
     public function setDisplayMode(string $zoom, string $layout): static
@@ -55,29 +65,31 @@ class PdfEngine
 
     public function loadHeader(string $view, array $data = [], array $mergeData = []): static
     {
+        $this->hasHeaderOrFooter = true;
         $this->mpdf->SetHTMLHeader($this->convertViewToHTML($view, $data, $mergeData));
         return $this;
     }
 
     public function loadFooter(string $view, array $data = [], array $mergeData = []): static
     {
+        $this->hasHeaderOrFooter = true;
         $this->mpdf->SetHTMLFooter($this->convertViewToHTML($view, $data, $mergeData));
         return $this;
     }
 
     public function setPaper(string $size = 'A4', string $orientation = 'P'): static
     {
-        if (!empty($this->bodyHtml)) {
+        if (!empty($this->bodyHtml) || $this->hasHeaderOrFooter) {
             throw new \LogicException(
-                'PdfEngine: setPaper() must be called before loadView(). '
-                . 'Creating a new Mpdf instance after loading HTML would discard the body content.'
+                'PdfEngine: setPaper() must be called before loadView(), loadHeader(), or loadFooter(). '
+                . 'Creating a new Mpdf instance after loading HTML would discard existing content.'
             );
         }
 
         $orient = strtoupper(substr($orientation, 0, 1)) === 'L' ? 'L' : 'P';
         $author = (string) (config('reportify.mpdf.author') ?? config('app.name', 'Laravel'));
 
-        $this->mpdf = new Mpdf([
+        $this->mpdf = $this->createMpdf([
             'mode'        => 'utf-8',
             'format'      => $size,
             'orientation' => $orient,
@@ -122,9 +134,9 @@ class PdfEngine
         $this->mpdf->Output($fileName, 'I');
     }
 
-    public function export(string $fileName, string $path = 'exports/pdf'): string
+    public function export(string $fileName, string $path = 'exports/pdf', ?string $disk = null): string
     {
-        $disk = (string) config('reportify.storage_disk', 'public');
+        $disk = $disk ?? (string) config('reportify.storage_disk', 'public');
         [$path, $fileName] = $this->sanitizePathAndFileName($path, $fileName, $disk);
 
         $pdfContent = $this->generateAsString();
@@ -135,10 +147,10 @@ class PdfEngine
         return $fullPath;
     }
 
-    public function exportWithPdfInfo(string $fileName, string $path = 'exports/pdf', int $total = 0): array
+    public function exportWithPdfInfo(string $fileName, string $path = 'exports/pdf', int $total = 0, ?string $disk = null): array
     {
         return [
-            'filepath' => $this->export($fileName, $path),
+            'filepath' => $this->export($fileName, $path, $disk),
             'total_page' => $this->totalPages + $total,
         ];
     }

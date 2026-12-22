@@ -8,6 +8,7 @@ if (typeof window.exportLinkRedirectWithUrlParams !== 'function') {
             e.preventDefault();
         }
 
+        options = options ?? {};
         const type = typeof options === 'string' ? options : (options.type || 'excel');
         const name = options.name || 'export';
         const targetUrl = options.url || window.location.href;

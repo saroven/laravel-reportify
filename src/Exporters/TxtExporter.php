@@ -35,9 +35,14 @@ class TxtExporter implements Exporter
                     $data = method_exists($data, 'toArray') ? $data->toArray() : (array) $data;
                 }
 
-                return is_array($data)
-                    ? array_filter($data, fn ($v): bool => !is_array($v) && !is_object($v))
-                    : (string) $data;
+                if (!is_array($data)) {
+                    return (string) $this->normalizeValue($data);
+                }
+
+                return collect($data)
+                    ->map(fn (mixed $v): mixed => $this->normalizeValue($v))
+                    ->reject(fn (mixed $v): bool => is_array($v) || is_object($v))
+                    ->all();
             });
 
             $lines = $rows->map(fn (mixed $row): string => is_array($row) ? implode($separator, $row) : $row);
@@ -47,11 +52,28 @@ class TxtExporter implements Exporter
                 $lines->prepend(implode($separator, array_keys($firstRow)));
             }
 
-            $txtData = $lines->implode("\n") . "\n";
+            $txtData = $lines->isEmpty() ? '' : ($lines->implode("\n") . "\n");
         }
 
         Storage::disk($disk)->put($filePath, $txtData);
 
         return $filePath;
+    }
+
+    private function normalizeValue(mixed $value): mixed
+    {
+        if ($value instanceof \BackedEnum) {
+            return $value->value;
+        }
+
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d H:i:s');
+        }
+
+        if ($value instanceof \Stringable) {
+            return (string) $value;
+        }
+
+        return $value;
     }
 }

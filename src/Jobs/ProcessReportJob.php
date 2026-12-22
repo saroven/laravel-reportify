@@ -60,7 +60,8 @@ class ProcessReportJob implements ShouldQueue
         $this->title = $title ?? 'Document';
         $this->payload = $requestData;
         $this->exportType = (string) ($this->payload['export'] ?? 'excel');
-        $this->context = (string) ($additionalData['file_dir'] ?? config('reportify.export_directory', 'exports') . '/' . $this->exportType);
+        $baseDir = rtrim((string) config('reportify.export_directory', 'exports'), '/');
+        $this->context = (string) ($additionalData['file_dir'] ?? ($baseDir . '/' . $this->exportType));
         $this->authUser = $user ?? auth()->guard()->id() ?? 0;
         $this->view = $view;
         $this->additionalData = $additionalData;
@@ -73,10 +74,6 @@ class ProcessReportJob implements ShouldQueue
 
     public function handle(): void
     {
-        $reportifyService = new ReportifyService($this->additionalData, $this->authUser);
-
-        ExportStarted::dispatch($this->authUser, $this->title, $this->exportType, $this->payload, $this->exportId);
-
         $format = ExportFormat::tryFrom($this->exportType);
         if ($format === null) {
             throw new Exception("Export process failed! Unknown export format: {$this->exportType}");
@@ -87,6 +84,10 @@ class ProcessReportJob implements ShouldQueue
                 "Export process failed! 'pdfStream' is a browser-only streaming format and cannot be run in a background job."
             );
         }
+
+        $reportifyService = new ReportifyService($this->additionalData, $this->authUser);
+
+        ExportStarted::dispatch($this->authUser, $this->title, $this->exportType, $this->payload, $this->exportId);
 
         $response = $this->resolveData();
 
@@ -105,6 +106,10 @@ class ProcessReportJob implements ShouldQueue
             ExportFormat::TXT        => $reportifyService->exportTxt($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
             ExportFormat::TXT_ZIP    => $reportifyService->exportTxtZip($this->payload, $response, $this->context, $this->title, $this->view, $this->additionalData),
         };
+
+        if ($reportifyService->getLastError() !== null) {
+            throw $reportifyService->getLastError();
+        }
 
         if (!$this->hideNoDataException && empty($filePath)) {
             throw new Exception('Export process failed! Output file could not be generated.');
@@ -128,6 +133,10 @@ class ProcessReportJob implements ShouldQueue
             if ($instance instanceof Reportable) {
                 return $instance->getExportData($this->payload, $this->exportType, $this->authUser);
             }
+
+            throw new \InvalidArgumentException(
+                sprintf('Data provider [%s] must implement %s.', $this->dataProvider, Reportable::class)
+            );
         }
 
         return collect([]);

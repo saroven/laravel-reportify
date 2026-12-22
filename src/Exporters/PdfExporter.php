@@ -39,7 +39,7 @@ class PdfExporter implements Exporter
 
         [$headerMargin, $bottomMargin] = $this->applyHeaderFooter($pdf, $options);
 
-        return $pdf->setPageMargins(5, 5, $headerMargin, $bottomMargin)->export($fileName, $context);
+        return $pdf->setPageMargins(5, 5, $headerMargin, $bottomMargin)->export($fileName, $context, $disk);
     }
 
     public function stream(
@@ -81,9 +81,10 @@ class PdfExporter implements Exporter
     ): ?string {
         $customFileName = $options->filename;
         $fileName = ($customFileName ?? (str()->slug($title) . '-' . $fileUniqueHash)) . '.pdf';
+        $chunkDir = rtrim((string) config('reportify.export_directory', 'exports'), '/') . '/chunks/' . $fileUniqueHash;
 
-        if (!Storage::disk($disk)->exists('exports/chunks')) {
-            Storage::disk($disk)->makeDirectory('exports/chunks');
+        if (!Storage::disk($disk)->exists($chunkDir)) {
+            Storage::disk($disk)->makeDirectory($chunkDir);
         }
         $chunkedFiles = [];
         $responseChunks = collect($response)->chunk($chunkSize);
@@ -98,67 +99,62 @@ class PdfExporter implements Exporter
             'bottom_margin'     => 10,
         ]);
 
-        foreach ($responseChunks as $index => $responseChunk) {
-            $part = $index + 1;
-            $overrides = [
-                'showHeader'  => $index === 0,
-                'firstLoop'   => $index === 0,
-                'lastLoop'    => $index === $responseChunks->count() - 1,
-                'chunkLastSl' => $index * $chunkSize,
-            ];
+        try {
+            foreach ($responseChunks as $index => $responseChunk) {
+                $part = $index + 1;
+                $overrides = [
+                    'showHeader'  => $index === 0,
+                    'firstLoop'   => $index === 0,
+                    'lastLoop'    => $index === $responseChunks->count() - 1,
+                    'chunkLastSl' => $index * $chunkSize,
+                ];
 
-            if ($customFileName) {
-                $overrides['filename'] = str()->slug("{$customFileName} (Part {$part})") . '-' . $fileUniqueHash;
-            }
+                if ($customFileName) {
+                    $overrides['filename'] = str()->slug("{$customFileName} (Part {$part})") . '-' . $fileUniqueHash;
+                }
 
-            $chunkOptions = $chunkBaseOptions->merge($overrides);
+                $chunkOptions = $chunkBaseOptions->merge($overrides);
 
-            try {
-                $chunkedFile = $this->export(
+                $chunkedFiles[] = $this->export(
                     $request,
                     $responseChunk,
-                    'exports/chunks',
+                    $chunkDir,
                     "{$title} (Part {$part})",
                     $view,
                     $chunkOptions,
                     $disk,
                     $fileUniqueHash,
                 );
-            } catch (Exception $e) {
-                if (!empty($chunkedFiles)) {
-                    Storage::disk($disk)->delete($chunkedFiles);
-                }
-                throw $e;
             }
 
-            $chunkedFiles[] = $chunkedFile;
+            if (!$hideNoDataException && empty($chunkedFiles)) {
+                throw new Exception('No chunked PDF files were generated.');
+            }
+
+            if (empty($chunkedFiles)) {
+                $emptyView = config('reportify.views.empty_pdf', 'reportify::empty-pdf');
+                $chunkedFiles[] = $this->export(
+                    $request,
+                    [],
+                    $chunkDir,
+                    'Empty PDF',
+                    $emptyView,
+                    $chunkBaseOptions->merge(['filename' => null]),
+                    $disk,
+                    $fileUniqueHash,
+                );
+            }
+
+            $filePath = $this->mergePdfFiles($chunkedFiles, $context, $fileName, $options, $disk);
+
+            if ($filePath !== null && !$options->hidePdfFooter) {
+                $filePath = $this->modifyPdfFooter($context, $fileName, $options, $disk);
+            }
+
+            return $filePath;
+        } finally {
+            Storage::disk($disk)->deleteDirectory($chunkDir);
         }
-
-        if (!$hideNoDataException && empty($chunkedFiles)) {
-            throw new Exception('No chunked PDF files were generated.');
-        }
-
-        if (empty($chunkedFiles)) {
-            $emptyView = config('reportify.views.empty_pdf', 'reportify::empty-pdf');
-            $chunkedFiles[] = $this->export(
-                $request,
-                [],
-                'exports/chunks',
-                'Empty PDF',
-                $emptyView,
-                $chunkBaseOptions,
-                $disk,
-                $fileUniqueHash,
-            );
-        }
-
-        $filePath = $this->mergePdfFiles($chunkedFiles, $context, $fileName, $options, $disk);
-
-        if ($filePath !== null && !$options->hidePdfFooter) {
-            $filePath = $this->modifyPdfFooter($context, $fileName, $options, $disk);
-        }
-
-        return $filePath;
     }
 
     /**
@@ -228,13 +224,23 @@ class PdfExporter implements Exporter
 
     private function mergePdfFiles(array $files, string $context, string $fileName, ExportOptions $options, string $disk): ?string
     {
+        $tempDir = sys_get_temp_dir() . '/reportify_pdf_' . uniqid('', true);
+        @mkdir($tempDir, 0755, true);
+
         try {
             $pdf = (new PdfEngine())->setPaper($options->paperSize, $options->orientation);
             $mPdf = $pdf->getInstance();
 
-            foreach ($files as $file) {
-                $fullPath = Storage::disk($disk)->path($file);
-                $pageCount = $mPdf->setSourceFile($fullPath);
+            foreach ($files as $index => $file) {
+                $content = Storage::disk($disk)->get($file);
+                if ($content === null) {
+                    throw new Exception("Chunk file '{$file}' could not be read from disk '{$disk}'.");
+                }
+
+                $localPath = "{$tempDir}/chunk_{$index}.pdf";
+                file_put_contents($localPath, $content);
+
+                $pageCount = $mPdf->setSourceFile($localPath);
 
                 for ($i = 1; $i <= $pageCount; $i++) {
                     $mPdf->AddPage();
@@ -243,22 +249,30 @@ class PdfExporter implements Exporter
                 }
             }
 
-            $pdf->export($fileName, $context);
-
-            return "{$context}/{$fileName}";
+            return $pdf->export($fileName, $context, $disk);
         } catch (Exception $e) {
             Log::error('Reportify PDF Merge Error: ' . $e->getMessage(), ['exception' => $e]);
             return null;
         } finally {
+            $this->cleanupTempDirectory($tempDir);
             Storage::disk($disk)->delete($files);
         }
     }
 
     private function modifyPdfFooter(string $context, string $fileName, ExportOptions $options, string $disk): string
     {
+        $tempDir = sys_get_temp_dir() . '/reportify_footer_' . uniqid('', true);
+        @mkdir($tempDir, 0755, true);
+
         try {
             $filePath = "{$context}/{$fileName}";
-            $fullPath = Storage::disk($disk)->path($filePath);
+            $content = Storage::disk($disk)->get($filePath);
+            if ($content === null) {
+                throw new Exception("Merged PDF '{$filePath}' could not be read from disk '{$disk}'.");
+            }
+
+            $localPath = "{$tempDir}/merged.pdf";
+            file_put_contents($localPath, $content);
 
             $headerMargin = 5;
             if (!$options->hidePdfHeader) {
@@ -280,7 +294,7 @@ class PdfExporter implements Exporter
                 'authUserInfo'        => $this->authUserInfo,
             ]);
 
-            $pageCount = $pdf->getInstance()->setSourceFile($fullPath);
+            $pageCount = $pdf->getInstance()->setSourceFile($localPath);
 
             for ($i = 1; $i <= $pageCount; $i++) {
                 $pdf->getInstance()->AddPage();
@@ -288,10 +302,26 @@ class PdfExporter implements Exporter
                 $pdf->getInstance()->useTemplate($tplIdx, 0, 0, null, null, true);
             }
 
-            return $pdf->export($fileName, $context);
+            return $pdf->export($fileName, $context, $disk);
         } catch (Exception $e) {
             Log::warning('Reportify PDF Footer Modification Skipped: ' . $e->getMessage(), ['exception' => $e]);
             return "{$context}/{$fileName}";
+        } finally {
+            $this->cleanupTempDirectory($tempDir);
         }
+    }
+
+    private function cleanupTempDirectory(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            return;
+        }
+
+        foreach (scandir($dir) ?: [] as $item) {
+            if ($item !== '.' && $item !== '..') {
+                @unlink("{$dir}/{$item}");
+            }
+        }
+        @rmdir($dir);
     }
 }

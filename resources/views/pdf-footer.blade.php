@@ -13,6 +13,12 @@
                 @if(!($hide_page_number ?? false))
                     Page {PAGENO} of {nbpg}
                 @endif
+                @if(!($hide_powered_by ?? false))
+                    | Powered by Reportify
+                @endif
+                @if(!($hide_version_number ?? false) && !empty(config('app.version')))
+                    v{{ config('app.version') }}
+                @endif
             </td>
         </tr>
     </table>

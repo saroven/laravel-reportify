@@ -7,18 +7,18 @@
             <i class="fas fa-file-export"></i> {{ $exportOtherFormatTitle ?? 'Export In Other Format' }} <i class="mdi mdi-chevron-down"></i>
         </button>
         <div class="dropdown-menu dropdownmenu-primary">
-            @if(isset($excel))<a class="dropdown-item {{ isset($excel['disabled']) ? 'disabled-link' : '' }}" @if(isset($target)) target="{{ $target }}" @endif   href="{{ $excel['url'] ?? '#' }}" @isset($excel['onClick'])onclick="{{ $excel['onClick'] }}"@endisset><i class="fas fa-file-excel"></i> Excel</a>@endif
-            @if(isset($csv))<a class="dropdown-item {{ isset($csv['disabled']) ? 'disabled-link' : '' }}" @if(isset($target)) target="{{ $target }}" @endif  href="{{ $csv['url'] ?? '#' }}" @isset($csv['onClick'])onclick="{{ $csv['onClick'] }}"@endisset><i class="fas fa-file-csv"></i> CSV</a>@endif
-            @if(isset($txt))<a class="dropdown-item {{ isset($txt['disabled']) ? 'disabled-link' : '' }}" @if(isset($target)) target="{{ $target }}" @endif  href="{{ $txt['url'] ?? '#' }}" @isset($txt['onClick'])onclick="{{ $txt['onClick'] }}"@endisset><i class="fas fa-file-alt"></i> TXT</a>@endif
+            @if(isset($excel))<a class="dropdown-item {{ !empty($excel['disabled']) ? 'disabled-link' : '' }}" @if(isset($target)) target="{{ $target }}" @endif   href="{{ $excel['url'] ?? '#' }}" @isset($excel['onClick'])onclick="{{ $excel['onClick'] }}"@endisset><i class="fas fa-file-excel"></i> Excel</a>@endif
+            @if(isset($csv))<a class="dropdown-item {{ !empty($csv['disabled']) ? 'disabled-link' : '' }}" @if(isset($target)) target="{{ $target }}" @endif  href="{{ $csv['url'] ?? '#' }}" @isset($csv['onClick'])onclick="{{ $csv['onClick'] }}"@endisset><i class="fas fa-file-csv"></i> CSV</a>@endif
+            @if(isset($txt))<a class="dropdown-item {{ !empty($txt['disabled']) ? 'disabled-link' : '' }}" @if(isset($target)) target="{{ $target }}" @endif  href="{{ $txt['url'] ?? '#' }}" @isset($txt['onClick'])onclick="{{ $txt['onClick'] }}"@endisset><i class="fas fa-file-alt"></i> TXT</a>@endif
         </div>
     </div>
     @endif
     @if((!isset($hidePdf) || !$hidePdf) && isset($pdfStream))
-    <a id="printBtn" href="{{ $pdfStream['url'] ?? '#' }}" @if(isset($target)) target="{{ $target }}" @endif class="btn btn-primary w-sm {{ isset($pdfStream['disabled']) && $pdfStream['disabled'] ? 'disabled-link' : '' }}" @isset($pdfStream['onClick'])onclick="{{ $pdfStream['onClick'] }}"@endisset @isset($vIf)v-if="{{ $vIf }}"@endisset><i class="fa fa-print"></i> Print</a>
+    <a id="printBtn" href="{{ $pdfStream['url'] ?? '#' }}" @if(isset($target)) target="{{ $target }}" @endif class="btn btn-primary w-sm {{ !empty($pdfStream['disabled']) ? 'disabled-link' : '' }}" @isset($pdfStream['onClick'])onclick="{{ $pdfStream['onClick'] }}"@endisset @isset($vIf)v-if="{{ $vIf }}"@endisset><i class="fa fa-print"></i> Print</a>
     @endif
 
     @if((!isset($hidePdf) || !$hidePdf) && isset($pdf))
-    <a id="pdfExportBtn" href="{{ $pdf['url'] ?? '#' }}" @if(isset($target)) target="{{ $target }}" @endif  class="btn btn-danger w-sm {{ isset($pdf['disabled']) ? 'disabled-link' : '' }}" @isset($pdf['onClick'])onclick="{{ $pdf['onClick'] }}"@endisset @isset($vIf)v-if="{{ $vIf }}"@endisset><i class="fa fa-file-pdf"></i> PDF Export</a>
+    <a id="pdfExportBtn" href="{{ $pdf['url'] ?? '#' }}" @if(isset($target)) target="{{ $target }}" @endif  class="btn btn-danger w-sm {{ !empty($pdf['disabled']) ? 'disabled-link' : '' }}" @isset($pdf['onClick'])onclick="{{ $pdf['onClick'] }}"@endisset @isset($vIf)v-if="{{ $vIf }}"@endisset><i class="fa fa-file-pdf"></i> PDF Export</a>
     @endif
 
     {{ $additionalContentAfter ?? '' }}

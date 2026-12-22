@@ -43,7 +43,7 @@ trait HasReportify
         $isSync = config('queue.default') === 'sync' || config('reportify.force_sync', false);
 
         if ($isSync) {
-            ProcessReportJob::dispatchSync(
+            $job = new ProcessReportJob(
                 requestData: $requestData,
                 type: str()->slug($title),
                 title: $title,
@@ -53,6 +53,13 @@ trait HasReportify
                 dataProvider: $dataProvider,
                 exportId: $exportId
             );
+
+            try {
+                dispatch_sync($job);
+            } catch (\Throwable $e) {
+                $job->failed($e);
+                throw $e;
+            }
         } else {
             ProcessReportJob::dispatch(
                 requestData: $requestData,
@@ -108,17 +115,20 @@ trait HasReportify
     ): mixed {
         $requestData = $request instanceof Request ? $request->all() : $request;
         $dataProvider = $dataProvider ?? ($this instanceof Reportable ? static::class : null);
+        $userId = auth()->id();
 
         if (is_callable($dataProvider)) {
-            $data = call_user_func($dataProvider, $requestData, 'pdfStream');
+            $data = call_user_func($dataProvider, $requestData, 'pdfStream', $userId);
+        } elseif ($dataProvider instanceof Reportable) {
+            $data = $dataProvider->getExportData($requestData, 'pdfStream', $userId);
         } elseif (is_string($dataProvider) && class_exists($dataProvider)) {
             $instance = app($dataProvider);
-            $data = $instance instanceof Reportable ? $instance->getExportData($requestData, 'pdfStream') : [];
+            $data = $instance instanceof Reportable ? $instance->getExportData($requestData, 'pdfStream', $userId) : [];
         } else {
-            $data = $this instanceof Reportable ? $this->getExportData($requestData, 'pdfStream') : [];
+            $data = $this instanceof Reportable ? $this->getExportData($requestData, 'pdfStream', $userId) : [];
         }
 
-        return Reportify::streamPdf(
+        return Reportify::forUser($userId)->streamPdf(
             request: $requestData,
             response: $data,
             title: $title,
